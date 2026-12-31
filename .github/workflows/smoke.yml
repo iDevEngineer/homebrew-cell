@@ -1,0 +1,102 @@
+name: Cell cask smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_SUDO: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      CELL_CASK: idevengineer/cell/cell
+    steps:
+      - name: Check out exact tap revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate cask and download checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          ruby -c Casks/cell.rb
+          version="$(python3 scripts/cask-metadata.py Casks/cell.rb version)"
+          sha="$(python3 scripts/cask-metadata.py Casks/cell.rb sha256)"
+          url="$(python3 scripts/cask-metadata.py Casks/cell.rb url)"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' "$url" -o "$RUNNER_TEMP/cell-release.zip"
+          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/cell-release.zip" | shasum -a 256 -c -
+          printf 'CELL_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+      - name: Install and verify exact cask from checked-out tap
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Update Homebrew itself first, so scoped cask trust is supported.
+          brew update
+          brew --version
+          brew tap idevengineer/cell "$GITHUB_WORKSPACE"
+          brew trust --cask "$CELL_CASK"
+          tap="$(brew --repo idevengineer/cell)"
+          test "$(git -C "$tap" rev-parse HEAD)" = "$GITHUB_SHA"
+          brew info --cask "$CELL_CASK"
+          appdir="$RUNNER_TEMP/cell-applications"
+          mkdir -p "$appdir"
+          brew install --cask --appdir="$appdir" "$CELL_CASK"
+          scripts/verify-app.sh "$appdir/Cell.app" "$CELL_VERSION"
+          # Exercise the bundled CLI using a disposable user's data root.
+          test_home="$RUNNER_TEMP/cell-test-home"
+          mkdir -m 700 "$test_home"
+          cli="$appdir/Cell.app/Contents/Resources/Cell/bin/cell"
+          HOME="$test_home" "$cli" workspace-create smoke
+          test -d "$test_home/Library/Application Support/Cell/workspaces/smoke"
+          brew uninstall --cask "$CELL_CASK"
+          test ! -e "$appdir/Cell.app"
+          test -d "$test_home/Library/Application Support/Cell/workspaces/smoke"
+      - name: Verify upgrade from prior published version when cask changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          tap="$(brew --repo idevengineer/cell)"
+          previous="$(git log -2 --format=%H -- Casks/cell.rb | tail -1)"
+          if [[ "$previous" = "$(git log -1 --format=%H -- Casks/cell.rb)" ]]; then
+            echo "Initial cask; no older version to upgrade."
+            exit 0
+          fi
+          previous_file="$RUNNER_TEMP/previous-cell.rb"
+          git show "$previous:Casks/cell.rb" > "$previous_file"
+          older="$(python3 scripts/cask-metadata.py "$previous_file" version)"
+          if [[ "$older" = "$CELL_VERSION" ]]; then
+            echo "Cask version unchanged; fresh-install test suffices."
+            exit 0
+          fi
+          appdir="$RUNNER_TEMP/cell-upgrade-applications"
+          mkdir -p "$appdir"
+          # Test the old, pinned cask revision in this disposable runner only.
+          git -C "$tap" checkout --detach "$previous"
+          brew trust --cask "$CELL_CASK"
+          brew install --cask --appdir="$appdir" "$CELL_CASK"
+          scripts/verify-app.sh "$appdir/Cell.app" "$older"
+          test_home="$RUNNER_TEMP/cell-upgrade-home"
+          mkdir -m 700 "$test_home"
+          cli="$appdir/Cell.app/Contents/Resources/Cell/bin/cell"
+          HOME="$test_home" "$cli" workspace-create upgrade
+          data="$test_home/Library/Application Support/Cell/workspaces/upgrade"
+          printf 'preserve through upgrade\n' > "$data/marker.txt"
+          git -C "$tap" checkout --detach "$GITHUB_SHA"
+          brew trust --cask "$CELL_CASK"
+          brew upgrade --cask --appdir="$appdir" "$CELL_CASK"
+          scripts/verify-app.sh "$appdir/Cell.app" "$CELL_VERSION"
+          HOME="$test_home" "$cli" workspace-path upgrade
+          test "$(cat "$data/marker.txt")" = 'preserve through upgrade'
+          brew uninstall --cask "$CELL_CASK"
+          test ! -e "$appdir/Cell.app"
+          test -f "$data/marker.txt"
