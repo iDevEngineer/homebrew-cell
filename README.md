@@ -51,6 +51,13 @@ No zap stanza is provided. Ordinary uninstall leaves terminal configuration, wor
 
 ## Maintaining the cask
 
-After an upstream release has passed its signing and notarisation checks, update the exact version and SHA-256 together. Do not replace an existing release ZIP or use `sha256 :no_check`. CI validates the pinned HTTPS archive, installs the cask from the exact checked-out revision on a disposable Apple Silicon runner, verifies the installed bundle's signature, notarisation and Gatekeeper status, exercises the bundled CLI with disposable state, tests ordinary uninstall, and validates upgrades from the preceding version when the cask changes.
+After an upstream release has passed its signing and notarisation checks and the exact archive is published, update the cask with the release checksum:
+
+```sh
+./scripts/update-cask.py 0.1.1-alpha SHA256_FROM_VERIFIED_RELEASE
+git diff -- Casks/cell.rb
+```
+
+The helper downloads only the versioned public GitHub release ZIP over HTTPS, verifies the supplied SHA-256, and atomically updates the local version and digest together. It refuses a downgrade, a different checksum for an existing version, an invalid version, or a cask with uncommitted changes. Re-checking the same version and hash verifies the download without editing the pin. It never commits, pushes, signs or changes Homebrew trust. Do not replace an existing release ZIP or use `sha256 :no_check`. CI validates the pinned HTTPS archive, installs the cask from the exact checked-out revision on a disposable Apple Silicon runner, verifies the installed bundle's signature, notarisation and Gatekeeper status, exercises the bundled CLI with disposable state, tests ordinary uninstall, and validates upgrades from the preceding version when the cask changes.
 
 The workflow uses scoped cask trust, no release or signing credentials and no Homebrew-wide trust bypass. See the [Cask Cookbook](https://docs.brew.sh/Cask-Cookbook).

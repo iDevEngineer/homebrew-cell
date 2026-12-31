@@ -30,6 +30,7 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           ruby -c Casks/cell.rb
+          python3 -m unittest discover -s tests -v
           version="$(python3 scripts/cask-metadata.py Casks/cell.rb version)"
           sha="$(python3 scripts/cask-metadata.py Casks/cell.rb sha256)"
           url="$(python3 scripts/cask-metadata.py Casks/cell.rb url)"
