@@ -1,6 +1,6 @@
 cask "cell" do
-  version "0.1.2-alpha"
-  sha256 "b8a04ae8004ca3473e99d57194d400701f2c174320c29d33b13bea83ff55d65b"
+  version "0.1.3-alpha"
+  sha256 "30151939cea1c66d2ff1d5b69a2b03850ac739a4f26147520d85b8564f3def6e"
 
   url "https://github.com/iDevEngineer/cell/releases/download/v#{version}/Cell-v#{version}-macos-arm64.zip"
   name "Cell"
